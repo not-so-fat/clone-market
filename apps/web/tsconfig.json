@@ -22,10 +22,17 @@
     "allowJs": true
   },
   "include": [
-    "next-env.d.ts",
-    ".next/types/**/*.ts",
     "**/*.ts",
-    "**/*.tsx"
+    "**/*.tsx",
+    ".next-demo-isolation/types/**/*.ts",
+    ".next-demo-launcher/types/**/*.ts",
+    ".next-demo-lifecycle-int/types/**/*.ts",
+    ".next-demo-lifecycle-term/types/**/*.ts",
+    ".next-demo-relaunch-a/types/**/*.ts",
+    ".next-demo-stale/types/**/*.ts",
+    ".next/types/**/*.ts",
+    "next-env.d.ts",
+    ".next-demo-relaunch-b/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
