@@ -2,18 +2,79 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+# Cancel superseded runs per workflow/ref (PR number or main). This workflow
+# has only branch/PR CI triggers (no tag/release/deploy events), so
+# cancellation applies to every run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  verify:
+  # Cheap gate: decides whether the expensive `verify` job needs to run.
+  # Docs-only PRs (docs/** or *.md outside fixtures) skip `verify`; a skipped
+  # job still reports the stable `verify` check as passing.
+  changes:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # A rename can remove code even when its destination is a docs path.
+          # Fail safe: run full verification if the file list is unavailable or truncated.
+          if ! files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[] | if .status == "renamed" then "<renamed>" else .filename end') \
+             || [ "$(printf '%s\n' "$files" | grep -c .)" -ne "$CHANGED_FILES" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          code=false
+          while IFS= read -r f; do
+            case "$f" in
+              */fixtures/*|fixtures/*) code=true ;;
+              docs/*|*.md) ;;
+              *) code=true ;;
+            esac
+          done <<< "$files"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # Stable required check. `!cancelled()` keeps it evaluating even when
+  # `changes` fails or times out; in that case it fails safe and runs full
+  # verification instead of being skipped (a skipped required check would
+  # pass). It is skipped only for drafts and for a successful docs-only result.
+  verify:
+    needs: changes
+    if: >-
+      !cancelled()
+      && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build:web
