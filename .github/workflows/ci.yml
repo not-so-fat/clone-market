@@ -9,10 +9,12 @@ on:
 permissions:
   contents: read
 
-# Cancel superseded runs for the same PR; never cancel runs on main.
+# Cancel superseded runs per workflow/ref (PR number or main). This workflow
+# has only branch/PR CI triggers (no tag/release/deploy events), so
+# cancellation applies to every run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   # Cheap gate: decides whether the expensive `verify` job needs to run.
