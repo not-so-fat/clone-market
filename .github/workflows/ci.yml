@@ -55,9 +55,16 @@ jobs:
           done <<< "$files"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
+  # Stable required check. `!cancelled()` keeps it evaluating even when
+  # `changes` fails or times out; in that case it fails safe and runs full
+  # verification instead of being skipped (a skipped required check would
+  # pass). It is skipped only for drafts and for a successful docs-only result.
   verify:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: >-
+      !cancelled()
+      && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
